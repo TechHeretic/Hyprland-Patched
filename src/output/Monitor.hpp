@@ -404,6 +404,9 @@ namespace Monitor {
         WP<Monitor::CMonitorResources>      resources();
 
       private:
+        struct SScanoutCandidate;
+        uint16_t                       checkDirectScanout(bool full, SScanoutCandidate& candidate);
+
         void                           updateMatrix();
         Mat3x3                         m_projMatrix;
         Mat3x3                         m_projOutputMatrix;

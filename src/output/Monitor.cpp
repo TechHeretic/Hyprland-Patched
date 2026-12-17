@@ -1920,7 +1920,18 @@ bool CMonitor::updateTearing() {
     return m_tearingState.activelyTearing;
 }
 
+struct CMonitor::SScanoutCandidate {
+    PHLWINDOW                window;
+    SP<CWLSurfaceResource>   surface;
+    Aquamarine::SDMABUFAttrs params;
+};
+
 uint16_t CMonitor::isDSBlocked(bool full) {
+    SScanoutCandidate candidate;
+    return checkDirectScanout(full, candidate);
+}
+
+uint16_t CMonitor::checkDirectScanout(bool full, SScanoutCandidate& candidate) {
     uint16_t    reasons        = 0;
     static auto PDIRECTSCANOUT = CConfigValue<Config::INTEGER>("render:direct_scanout");
     static auto PNONSHADER     = CConfigValue<Config::INTEGER>("render:non_shader_cm");
@@ -1978,45 +1989,45 @@ uint16_t CMonitor::isDSBlocked(bool full) {
             return reasons;
     }
 
-    const auto PCANDIDATE = m_solitaryClient.lock();
-    if (!PCANDIDATE) {
+    candidate.window = m_solitaryClient.lock();
+    if (!candidate.window) {
         reasons |= DS_BLOCK_CANDIDATE;
         return reasons;
     }
 
-    if (PCANDIDATE->effects().blocksDirectScanout()) {
+    if (candidate.window->effects().blocksDirectScanout()) {
         reasons |= DS_BLOCK_TRANSFORM;
         if (!full)
             return reasons;
     }
 
-    if (PCANDIDATE->m_ruleApplicator->noScreenShare().valueOrDefault() && Screenshare::mgr()->isOutputBeingCaptured(m_self.lock())) {
+    if (candidate.window->m_ruleApplicator->noScreenShare().valueOrDefault() && Screenshare::mgr()->isOutputBeingCaptured(m_self.lock())) {
         reasons |= DS_BLOCK_NO_SCREEN_SHARE;
         if (!full)
             return reasons;
     }
 
-    const auto PSURFACE = PCANDIDATE->getSolitaryResource();
-    if (!PSURFACE || !PSURFACE->m_current.texture || !PSURFACE->m_current.buffer) {
+    candidate.surface = candidate.window->getSolitaryResource();
+    if (!candidate.surface || !candidate.surface->m_current.texture || !candidate.surface->m_current.buffer) {
         reasons |= DS_BLOCK_SURFACE;
         return reasons;
     }
 
-    if (PSURFACE->m_current.bufferSize != m_pixelSize || PSURFACE->m_current.transform != m_transform) {
+    if (candidate.surface->m_current.bufferSize != m_pixelSize || candidate.surface->m_current.transform != m_transform) {
         reasons |= DS_BLOCK_TRANSFORM;
         if (!full)
             return reasons;
     }
 
     // we can't scanout shm buffers, nor yuv, as we don't set the plane's color encoding.
-    const auto params = PSURFACE->m_current.buffer->dmabuf();
-    if (!params.success || !PSURFACE->m_current.texture->isDMA() /* dmabuf */ || NFormatUtils::isFormatYUV(params.format)) {
+    candidate.params = candidate.surface->m_current.buffer->dmabuf();
+    if (!candidate.params.success || !candidate.surface->m_current.texture->isDMA() /* dmabuf */ || NFormatUtils::isFormatYUV(candidate.params.format)) {
         reasons |= DS_BLOCK_DMA;
         if (!full)
             return reasons;
     }
 
-    const auto& CM           = PSURFACE->m_colorManagement;
+    const auto& CM           = candidate.surface->m_colorManagement;
     const bool  surfaceIsHDR = CM.valid() && CM->isHDR();
 
     if (CM.valid() && !CM->isScanoutable())
@@ -2037,12 +2048,11 @@ bool CMonitor::attemptDirectScanout() {
     static const auto PSAME     = CConfigValue<Config::BOOL>("debug:ds_handle_same_buffer");
     static const auto PSAMEFIFO = CConfigValue<Config::BOOL>("debug:ds_handle_same_buffer_fifo");
 
-    const auto        blockedReason = isDSBlocked();
-    if (blockedReason)
+    SScanoutCandidate candidate;
+    if (checkDirectScanout(false, candidate))
         return false;
 
-    const auto PCANDIDATE = m_solitaryClient.lock();
-    const auto PSURFACE   = PCANDIDATE->getSolitaryResource();
+    const auto& [PCANDIDATE, PSURFACE, params] = candidate;
     auto       PBUFFER    = PSURFACE->m_current.buffer.m_buffer;
 
     // #TODO this entire bit needs figuring out, vrr goes down the drain without it
@@ -2075,8 +2085,6 @@ bool CMonitor::attemptDirectScanout() {
 
         return true;
     }
-
-    const auto params = PSURFACE->m_current.buffer->dmabuf();
 
     LOG(Log::TRACE, "attemptDirectScanout: surface {:x} passed, will attempt, buffer {} fmt: {} -> {} (mod {})", rc<uintptr_t>(PSURFACE.get()),
         rc<uintptr_t>(PSURFACE->m_current.buffer.m_buffer.get()), m_drmFormat, params.format, params.modifier);
