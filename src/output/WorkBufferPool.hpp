@@ -30,6 +30,7 @@ namespace Monitor {
 
         SP<Render::IFramebuffer> acquire(const Vector2D& size, DRMFormat format, NColorManagement::PImageDescription imageDescription, bool detachMirror = false);
         void                     setImageDescription(NColorManagement::PImageDescription imageDescription);
+        void                     invalidateUnused(const std::function<void(SP<Render::IFramebuffer>)>& invalidate);
         void                     forEachUnused(const std::function<void(SP<Render::IFramebuffer>)>& callback);
 
       private:
@@ -37,6 +38,7 @@ namespace Monitor {
             SP<Render::IFramebuffer>       buffer;
             uint64_t                       bytes = 0;
             std::optional<Time::steady_tp> idleSince;
+            bool                           needsInvalidation = true;
         };
 
         void                                      armTimer();

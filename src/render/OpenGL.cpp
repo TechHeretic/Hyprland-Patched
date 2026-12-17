@@ -988,12 +988,10 @@ void CHyprOpenGLImpl::end(CRenderContext& ctx) {
     ctx.m_data.mainFB.reset();
     ctx.m_data.outFB.reset();
     // invalidate our render FBs to signal to the driver we don't need them anymore
-    ctx.m_data.pMonitor->resources()->forEachUnusedFB(
-        [](const auto& fb) {
-            fb->bind();
-            GLFB(fb)->invalidate({GL_DEPTH_STENCIL_ATTACHMENT, GL_COLOR_ATTACHMENT0});
-        },
-        false);
+    ctx.m_data.pMonitor->resources()->invalidateUnusedWorkBuffers([](const auto& fb) {
+        fb->bind();
+        GLFB(fb)->invalidate({GL_DEPTH_STENCIL_ATTACHMENT, GL_COLOR_ATTACHMENT0});
+    });
 
     static const auto GLDEBUG = CConfigValue<Config::BOOL>("debug:gl_debugging");
 
