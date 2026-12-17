@@ -218,6 +218,22 @@ TEST_F(CSurfacePassElementTest, DeclaredOpaqueRectsKeepHolesAfterClippingScaling
     EXPECT_FALSE(opaque.containsPoint({50, 40}));
 }
 
+TEST_F(CSurfacePassElementTest, BlurEligibilityTracksSurfaceOpacity) {
+    auto renderData = data();
+    renderData.blur = true;
+    CSurfacePassElement element{renderData};
+    EXPECT_FALSE(element.needsLiveBlur(m_ctx));
+    EXPECT_FALSE(element.needsPrecomputeBlur(m_ctx));
+
+    m_hlSurface->m_alphaModifier = 0.5F;
+    EXPECT_TRUE(element.needsLiveBlur(m_ctx));
+    EXPECT_TRUE(element.needsPrecomputeBlur(m_ctx));
+
+    element.m_data.blur = false;
+    EXPECT_FALSE(element.needsLiveBlur(m_ctx));
+    EXPECT_FALSE(element.needsPrecomputeBlur(m_ctx));
+}
+
 TEST_F(CSurfacePassElementTest, EveryAlphaChannelPreventsOcclusion) {
     for (const bool declaredOpaque : {false, true}) {
         auto renderData = data();

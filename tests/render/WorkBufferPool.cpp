@@ -483,6 +483,25 @@ namespace Monitor {
         EXPECT_EQ(m_stats->allocated, 2);
     }
 
+    TEST_F(CWorkBufferPoolTest, InvalidateOncePerIdlePeriod) {
+        auto cache = pool();
+        auto held  = cache->acquire({100, 100}, DRM_FORMAT_ARGB8888, nullptr);
+        ASSERT_TRUE(held);
+        int        invalidations = 0;
+        const auto invalidate    = [&](const auto&) { ++invalidations; };
+
+        cache->invalidateUnused(invalidate);
+        EXPECT_EQ(invalidations, 0);
+        held.reset();
+        cache->invalidateUnused(invalidate);
+        cache->invalidateUnused(invalidate);
+        EXPECT_EQ(invalidations, 1);
+
+        ASSERT_TRUE(cache->acquire({100, 100}, DRM_FORMAT_ARGB8888, nullptr));
+        cache->invalidateUnused(invalidate);
+        EXPECT_EQ(invalidations, 2);
+    }
+
     TEST_F(CWorkBufferPoolTest, UnusedIterationSkipsHeldBuffers) {
         auto cache = pool();
         auto held  = cache->acquire({100, 100}, DRM_FORMAT_ARGB8888, nullptr);

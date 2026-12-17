@@ -182,7 +182,7 @@ void COutputCommitCoordinator::submitted(SFrame& frame, bool async) {
         if (!m_monitor->m_mirrors.empty())
             Render::renderer()->damageMirrorsWith(m_monitor->m_self.lock(), frame.renderedDamage);
     } else if (!frame.copyFBPrepared)
-        m_monitor->resources()->markMirrorFBStale();
+        m_monitor->markMirrorFBStale();
 
     if (frame.kind == FRAME_DIRECT_SCANOUT) {
         const auto CANDIDATE = frame.scanoutCandidate.lock();

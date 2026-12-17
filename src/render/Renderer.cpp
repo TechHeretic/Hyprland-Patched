@@ -725,10 +725,13 @@ void IHyprRenderer::renderWindow(CRenderContext& ctx, PHLWINDOW pWindow, PHLMONI
         UP<CRenderPass> transformedPass;
         UP<CScopeGuard> passRedirect;
         const bool      windowBlur         = renderdata.blur;
-        const bool      windowBlurUsesLive = windowBlur && !shouldUseNewBlurOptimizations(ctx, nullptr, pWindow);
-        const auto      backdropScope      = makeShared<SBackdropScope>();
-
-        addPassElement(ctx, makeUnique<CBackdropScopePassElement>(CBackdropScopePassElement::eAction::BEGIN, backdropScope));
+        const bool      windowBlurUsesLive = TRANSFORMEDWINDOW && windowBlur && !shouldUseNewBlurOptimizations(ctx, nullptr, pWindow);
+        // Decorations and transformers can request live blur independently of the window.
+        SP<SBackdropScope> backdropScope;
+        if (windowBlur || renderdata.decorate || TRANSFORMEDWINDOW) {
+            backdropScope = makeShared<SBackdropScope>();
+            addPassElement(ctx, makeUnique<CBackdropScopePassElement>(CBackdropScopePassElement::eAction::BEGIN, backdropScope));
+        }
 
         if (TRANSFORMEDWINDOW) {
             transformedPass = makeUnique<CRenderPass>();
@@ -840,7 +843,8 @@ void IHyprRenderer::renderWindow(CRenderContext& ctx, PHLWINDOW pWindow, PHLMONI
             renderdata.blur = windowBlur;
         }
 
-        addPassElement(ctx, makeUnique<CBackdropScopePassElement>(CBackdropScopePassElement::eAction::END, backdropScope));
+        if (backdropScope)
+            addPassElement(ctx, makeUnique<CBackdropScopePassElement>(CBackdropScopePassElement::eAction::END, backdropScope));
     }
 
     ctx.m_data.clipBox = CBox();

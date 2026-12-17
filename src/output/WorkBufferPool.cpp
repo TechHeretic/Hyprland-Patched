@@ -98,6 +98,7 @@ SP<Render::IFramebuffer> CWorkBufferPool::acquire(const Vector2D& size, DRMForma
             return nullptr;
         }
         exact->idleSince.reset();
+        exact->needsInvalidation = true;
         exact->buffer->setImageDescription(imageDescription);
         return exact->buffer;
     }
@@ -157,6 +158,16 @@ SP<Render::IFramebuffer> CWorkBufferPool::acquire(const Vector2D& size, DRMForma
 void CWorkBufferPool::setImageDescription(NColorManagement::PImageDescription imageDescription) {
     for (const auto& resource : m_resources)
         resource.buffer->setImageDescription(imageDescription);
+}
+
+void CWorkBufferPool::invalidateUnused(const std::function<void(SP<Render::IFramebuffer>)>& invalidate) {
+    for (auto& resource : m_resources) {
+        if (!resource.needsInvalidation || resource.buffer.strongRef() > 1)
+            continue;
+
+        resource.needsInvalidation = false;
+        invalidate(resource.buffer);
+    }
 }
 
 void CWorkBufferPool::forEachUnused(const std::function<void(SP<Render::IFramebuffer>)>& callback) {

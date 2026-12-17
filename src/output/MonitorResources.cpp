@@ -78,6 +78,11 @@ SP<Render::IFramebuffer> CMonitorResources::getUnusedWorkBuffer(DRMFormat format
     return size ? m_sizedWorkBuffers.acquire(*size, format, imageDescription, true) : m_workBuffers.acquire(m_size, format, imageDescription, true);
 }
 
+void CMonitorResources::invalidateUnusedWorkBuffers(const std::function<void(SP<Render::IFramebuffer>)>& invalidate) {
+    m_workBuffers.invalidateUnused(invalidate);
+    m_sizedWorkBuffers.invalidateUnused(invalidate);
+}
+
 void CMonitorResources::forEachUnusedFB(std::function<void(SP<Render::IFramebuffer>)> callback, bool includeNamed) {
     m_workBuffers.forEachUnused(callback);
     m_sizedWorkBuffers.forEachUnused(callback);
