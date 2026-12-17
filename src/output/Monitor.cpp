@@ -2053,7 +2053,7 @@ bool CMonitor::attemptDirectScanout() {
         return false;
 
     const auto& [PCANDIDATE, PSURFACE, params] = candidate;
-    auto       PBUFFER    = PSURFACE->m_current.buffer.m_buffer;
+    auto PBUFFER                               = PSURFACE->m_current.buffer.m_buffer;
 
     // #TODO this entire bit needs figuring out, vrr goes down the drain without it
     if (PBUFFER == m_output->state->state().buffer && *PSAME) {
