@@ -81,38 +81,34 @@ CBox CSurfacePassElement::getTexBox() {
     return m_cachedTexBox;
 }
 
+static bool surfaceNeedsBlur(const CSurfacePassElement::SRenderData& data) {
+    if (!data.blur)
+        return false;
+    if (!data.texture || !data.texture->m_opaque)
+        return true;
+
+    const auto PSURFACE = Desktop::View::CWLSurface::fromResource(data.surface);
+    return data.alpha * data.fadeAlpha * (PSURFACE ? PSURFACE->m_alphaModifier * PSURFACE->m_overallOpacity : 1.F) < 1.F;
+}
+
 bool CSurfacePassElement::needsLiveBlur(Render::CRenderContext& ctx) {
-    auto        PSURFACE = Desktop::View::CWLSurface::fromResource(m_data.surface);
+    if (!surfaceNeedsBlur(m_data))
+        return false;
 
-    const float ALPHA = m_data.alpha * m_data.fadeAlpha * (PSURFACE ? PSURFACE->m_alphaModifier * PSURFACE->m_overallOpacity : 1.F);
-    const bool  BLUR  = m_data.blur && (!m_data.texture || !m_data.texture->m_opaque || ALPHA < 1.F);
+    if ((!m_data.pLS && !m_data.pWindow) || m_data.popup)
+        return true;
 
-    if (!m_data.pLS && !m_data.pWindow)
-        return BLUR;
-
-    if (m_data.popup)
-        return BLUR;
-
-    const bool NEWOPTIM = Render::renderer()->shouldUseNewBlurOptimizations(ctx, m_data.pLS, m_data.pWindow);
-
-    return BLUR && (m_data.blockBlurOptimization || !NEWOPTIM);
+    return m_data.blockBlurOptimization || !Render::renderer()->shouldUseNewBlurOptimizations(ctx, m_data.pLS, m_data.pWindow);
 }
 
 bool CSurfacePassElement::needsPrecomputeBlur(Render::CRenderContext& ctx) {
-    auto        PSURFACE = Desktop::View::CWLSurface::fromResource(m_data.surface);
-
-    const float ALPHA = m_data.alpha * m_data.fadeAlpha * (PSURFACE ? PSURFACE->m_alphaModifier * PSURFACE->m_overallOpacity : 1.F);
-    const bool  BLUR  = m_data.blur && (!m_data.texture || !m_data.texture->m_opaque || ALPHA < 1.F);
-
-    if (!m_data.pLS && !m_data.pWindow)
-        return BLUR;
-
-    if (m_data.popup)
+    if (!surfaceNeedsBlur(m_data))
         return false;
 
-    const bool NEWOPTIM = Render::renderer()->shouldUseNewBlurOptimizations(ctx, m_data.pLS, m_data.pWindow);
+    if (!m_data.pLS && !m_data.pWindow)
+        return true;
 
-    return BLUR && NEWOPTIM && !m_data.blockBlurOptimization;
+    return !m_data.popup && !m_data.blockBlurOptimization && Render::renderer()->shouldUseNewBlurOptimizations(ctx, m_data.pLS, m_data.pWindow);
 }
 
 std::optional<CBox> CSurfacePassElement::boundingBox(Render::CRenderContext& ctx) {
