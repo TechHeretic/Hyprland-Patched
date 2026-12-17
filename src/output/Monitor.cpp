@@ -2794,6 +2794,12 @@ PImageDescription CMonitor::workBufferImageDescription() {
     return m_cachedInternalDescription;
 }
 
+void CMonitor::markMirrorFBStale() {
+    // Scanout can change the output format without needing compositor targets.
+    if (m_resources)
+        m_resources->markMirrorFBStale();
+}
+
 WP<CMonitorResources> CMonitor::resources() {
     const auto DRM_FORMAT = useFP16() ? DRM_FORMAT_ABGR16161616F : m_output->state->state().drmFormat;
     const auto DESC       = workBufferImageDescription();

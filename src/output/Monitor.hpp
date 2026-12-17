@@ -403,6 +403,8 @@ namespace Monitor {
         NColorManagement::PImageDescription workBufferImageDescription();
         WP<Monitor::CMonitorResources>      resources();
 
+        void                                markMirrorFBStale();
+
       private:
         struct SScanoutCandidate;
         uint16_t                       checkDirectScanout(bool full, SScanoutCandidate& candidate);
