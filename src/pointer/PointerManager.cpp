@@ -902,6 +902,11 @@ Vector2D CPointerManager::closestValid(const Vector2D& pos) {
 }
 
 void CPointerManager::damageIfSoftware() {
+    // Check the cached extent before padding. On a surface detach it still
+    // describes the old cursor until the commit handler updates the size.
+    if (m_cursorImages.empty() && m_currentCursorImage.size == Vector2D{})
+        return;
+
     for (auto const& mw : m_monitorStates) {
         auto monitor = mw->monitor.lock();
         if (!monitor || !monitor->m_output || monitor->isMirror())
