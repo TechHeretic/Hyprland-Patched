@@ -286,7 +286,8 @@ void CMonitorRuleManager::ensureVRR(PHLMONITOR pMonitor) {
             } else {
                 m->m_vrrActive = false;
 
-                m->m_output->state->setAdaptiveSync(false);
+                if (m->m_output->state->state().adaptiveSync)
+                    m->m_output->state->setAdaptiveSync(false);
             }
         }
     };

@@ -10,6 +10,7 @@
 #include <config/lua/ConfigManager.hpp>
 #include <config/shared/animation/AnimationTree.hpp>
 #include <config/shared/inotify/ConfigWatcher.hpp>
+#include <config/shared/monitor/MonitorRuleManager.hpp>
 #include <config/supplementary/jeremy/Jeremy.hpp>
 #include <event/EventBus.hpp>
 #include <eventLoop/EventLoopManager.hpp>
@@ -407,6 +408,24 @@ TEST_F(COutputTest, LockSurfaceRequestedAfterMonitorRemovalIsInertAndDestroyable
     ASSERT_EQ(events.size(), 1U);
     EXPECT_EQ(events.front().objectID, 8U);
     EXPECT_EQ(events.front().opcode, WL_CALLBACK_DONE);
+}
+
+TEST_F(COutputTest, FullscreenVrrPreservesPendingDisableGeneration) {
+    const auto state                     = m_monitor->m_output->state;
+    m_monitor->m_activeMonitorRule.m_vrr = 3;
+    state->setAdaptiveSync(true);
+    Config::monitorRuleMgr()->ensureVRR(m_monitor);
+    EXPECT_FALSE(state->state().adaptiveSync);
+    const auto pending = state->snapshot();
+    ASSERT_TRUE(pending.state().committed & Aquamarine::COutputState::AQ_OUTPUT_STATE_ADAPTIVE_SYNC);
+
+    Config::monitorRuleMgr()->ensureVRR(m_monitor);
+    EXPECT_TRUE(state->state().committed & Aquamarine::COutputState::AQ_OUTPUT_STATE_ADAPTIVE_SYNC);
+    state->consume(pending);
+    EXPECT_FALSE(state->state().committed & Aquamarine::COutputState::AQ_OUTPUT_STATE_ADAPTIVE_SYNC);
+
+    Config::monitorRuleMgr()->ensureVRR(m_monitor);
+    EXPECT_FALSE(state->state().committed & Aquamarine::COutputState::AQ_OUTPUT_STATE_ADAPTIVE_SYNC);
 }
 
 TEST_F(COutputTest, HiDpiRoundedSurfaceKeepsCornerBackdropAtFractionalPositions) {
