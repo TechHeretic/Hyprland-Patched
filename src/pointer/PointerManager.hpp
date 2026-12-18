@@ -204,6 +204,7 @@ namespace Pointer {
         struct SMonitorPointerState {
             SMonitorPointerState(const PHLMONITOR& m) : monitor(m) {}
             ~SMonitorPointerState() = default;
+            void                    damageSoftwareLeftover();
 
             PHLMONITORREF           monitor;
 

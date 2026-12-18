@@ -349,7 +349,8 @@ void CPointerManager::recheckEnteredOutputs() {
 }
 
 void CPointerManager::resetCursorImage(bool apply) {
-    damageIfSoftware();
+    if (!apply)
+        damageIfSoftware();
     m_cursorImages.clear();
 
     if (m_currentCursorImage.surface) {
@@ -389,6 +390,9 @@ void CPointerManager::resetCursorImage(bool apply) {
             continue;
         }
 
+        // A hide has no subsequent motion damage. Erase the last drawn box even under VRR throttling.
+        ms->damageSoftwareLeftover();
+
         if (ms->cursorFrontBuffer) {
             if (ms->monitor->m_output->getBackend()->capabilities() & Aquamarine::IBackendImplementation::eBackendCapabilities::AQ_BACKEND_CAPABILITY_POINTER)
                 ms->monitor->m_output->setCursor(nullptr, {});
@@ -399,15 +403,15 @@ void CPointerManager::resetCursorImage(bool apply) {
     m_events.cursorChanged.emit();
 }
 
+void CPointerManager::SMonitorPointerState::damageSoftwareLeftover() {
+    if (!swRendered || !monitor)
+        return;
+
+    swRendered = false;
+    monitor->addDamage(swRenderedBox.copy().expand(4).scale(monitor->m_scale).round());
+}
+
 void CPointerManager::updateCursorBackend() {
-    const auto damageSoftwareLeftover = [](const SP<SMonitorPointerState>& state, const PHLMONITOR& m) {
-        if (!state->swRendered)
-            return;
-
-        state->swRendered = false;
-        m->addDamage(state->swRenderedBox.copy().expand(4).scale(m->m_scale).round());
-    };
-
     for (auto const& m : State::monitorState()->monitors()) {
         auto state = stateFor(m);
         state->box = getCursorBoxLogicalForMonitor(m);
@@ -430,7 +434,7 @@ void CPointerManager::updateCursorBackend() {
             if (state->cursorFrontBuffer)
                 setHWCursorBuffer(state, nullptr);
 
-            damageSoftwareLeftover(state, m);
+            state->damageSoftwareLeftover();
             continue;
         }
 

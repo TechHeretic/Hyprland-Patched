@@ -165,6 +165,8 @@ void CMonitor::onConnect(bool noRule) {
             return;
         }
 
+        m_lastPresentationTimer.reset();
+
         if (m_pendingDpmsAnimation) {
             m_pendingDpmsAnimationCounter++;
             // we give ourselves 5 frames of a buffer. The first presentation event still doesn't usually say that we actually
@@ -1115,16 +1117,20 @@ bool CMonitor::shouldSkipScheduleFrameOnMouseEvent() {
     static auto PNOBREAK = CConfigValue<Config::INTEGER>("cursor:no_break_fs_vrr");
     static auto PMINRR   = CConfigValue<Config::INTEGER>("cursor:min_refresh_rate");
 
-    // skip scheduling extra frames for fullsreen apps with vrr
-    const auto FULLSCREEN_WINDOW  = Fullscreen::controller()->getFullscreenWindow(m_self.lock());
+    if (!m_output->state->state().adaptiveSync)
+        return false;
+
+    // Skip scheduling extra frames for fullscreen apps with VRR.
     const bool shouldRenderCursor = Render::renderer()->shouldRenderCursor();
+    const auto FULLSCREEN_WINDOW  = shouldRenderCursor && *PNOBREAK ? Fullscreen::controller()->getFullscreenWindow(m_self.lock()) : nullptr;
     const bool noBreak            = FULLSCREEN_WINDOW && (*PNOBREAK == 1 || (*PNOBREAK == 2 && FULLSCREEN_WINDOW->getContentType() == CONTENT_TYPE_GAME));
-    const bool shouldSkip         = (!shouldRenderCursor || noBreak) && m_output->state->state().adaptiveSync;
+    const bool shouldSkip         = !shouldRenderCursor || noBreak;
 
     // keep requested minimum refresh rate
     if (shouldSkip && *PMINRR && m_lastPresentationTimer.getMillis() > 1000.0f / *PMINRR) {
-        // damage whole screen because some previous cursor box damages were skipped
-        m_damage.damageEntire();
+        // Visible movement may have skipped previous cursor boxes. Hides damage the last drawn box directly.
+        if (shouldRenderCursor)
+            m_damage.damageEntire();
         return false;
     }
 
