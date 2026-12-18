@@ -235,7 +235,8 @@ void COutputCommitCoordinator::failed(SFrame&& frame, bool rollbackSwapchain) {
     if (frame.kind == FRAME_DIRECT_SCANOUT) {
         if (frame.previousFormat) {
             m_monitor->m_drmFormat = *frame.previousFormat;
-            m_monitor->m_output->state->setFormat(*frame.previousFormat);
+            if (m_monitor->m_output->state->state().drmFormat != *frame.previousFormat)
+                m_monitor->m_output->state->setFormat(*frame.previousFormat);
         }
         m_monitor->m_output->state->setBuffer(nullptr);
         m_monitor->m_lastScanout.reset();

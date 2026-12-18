@@ -2111,7 +2111,9 @@ bool CMonitor::attemptDirectScanout() {
             return;
 
         m_drmFormat = previousFormat;
-        m_output->state->setFormat(previousFormat);
+        // A failed submission may already have restored this format in the coordinator.
+        if (m_output->state->state().drmFormat != previousFormat)
+            m_output->state->setFormat(previousFormat);
         m_output->state->setBuffer(previousBuffer);
         if (m_output->state->state().presentationMode != previousPresentationMode)
             m_output->state->setPresentationMode(previousPresentationMode);
