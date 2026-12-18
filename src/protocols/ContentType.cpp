@@ -24,7 +24,7 @@ CContentTypeManager::CContentTypeManager(SP<CWpContentTypeManagerV1> resource) :
             return;
         }
 
-        const auto RESOURCE = PROTO::contentType->m_contentTypes.emplace_back(makeShared<CContentType>(makeShared<CWpContentTypeV1>(r->client(), r->version(), id)));
+        const auto RESOURCE = PROTO::contentType->m_contentTypes.emplace_back(makeShared<CContentType>(makeShared<CWpContentTypeV1>(r->client(), r->version(), id), SURF));
         if UNLIKELY (!RESOURCE->good()) {
             r->noMemory();
             PROTO::contentType->m_contentTypes.pop_back();
@@ -45,16 +45,27 @@ CContentType::CContentType(WP<CWLSurfaceResource> surface) {
     m_destroy = surface->m_events.destroy.listen([this] { PROTO::contentType->destroyResource(this); });
 }
 
-CContentType::CContentType(SP<CWpContentTypeV1> resource) : m_resource(resource) {
+CContentType::CContentType(SP<CWpContentTypeV1> resource, WP<CWLSurfaceResource> surface) : m_resource(resource) {
     if UNLIKELY (!good())
         return;
 
     m_client = m_resource->client();
 
-    m_resource->setDestroy([this](CWpContentTypeV1* r) { PROTO::contentType->destroyResource(this); });
+    const auto setPending = [surface](NContentType::eContentType type) {
+        if (!surface)
+            return;
+
+        surface->m_pending.contentType              = type;
+        surface->m_pending.updated.bits.contentType = true;
+    };
+
+    m_resource->setDestroy([this, setPending](CWpContentTypeV1* r) {
+        setPending(NContentType::CONTENT_TYPE_NONE);
+        PROTO::contentType->destroyResource(this);
+    });
     m_resource->setOnDestroy([this](CWpContentTypeV1* r) { PROTO::contentType->destroyResource(this); });
 
-    m_resource->setSetContentType([this](CWpContentTypeV1* r, wpContentTypeV1Type type) { m_value = NContentType::fromWP(type); });
+    m_resource->setSetContentType([setPending](CWpContentTypeV1* r, wpContentTypeV1Type type) { setPending(NContentType::fromWP(type)); });
 }
 
 bool CContentType::good() {

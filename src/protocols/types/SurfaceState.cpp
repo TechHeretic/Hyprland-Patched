@@ -121,6 +121,9 @@ void SSurfaceState::cancelFenceWaiter() {
 void SSurfaceState::mergeFrom(SSurfaceState& ref) {
     updated.all |= ref.updated.all;
 
+    if (ref.updated.bits.contentType)
+        contentType = ref.contentType;
+
     if (ref.updated.bits.buffer) {
         if (!presentationFeedbacks.empty())
             PROTO::presentation->discardFeedbacks(presentationFeedbacks);
@@ -179,6 +182,9 @@ void SSurfaceState::mergeFrom(SSurfaceState& ref) {
 
 void SSurfaceState::updateFrom(SSurfaceState& ref) {
     updated = ref.updated;
+
+    if (ref.updated.bits.contentType)
+        contentType = ref.contentType;
 
     if (ref.updated.bits.buffer) {
         if (!presentationFeedbacks.empty())

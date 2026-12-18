@@ -6,6 +6,7 @@
 #include "../WaylandProtocol.hpp"
 #include "../../helpers/cm/ColorRepresentation.hpp"
 #include "./Buffer.hpp"
+#include "ContentType.hpp"
 
 namespace Render {
     class ITexture;
@@ -72,6 +73,7 @@ struct SSurfaceState {
             bool xwayland : 1;
             bool xdgPopup : 1;
             bool colorRepresentation : 1;
+            bool contentType : 1;
         } bits;
     } updated;
 
@@ -110,6 +112,8 @@ struct SSurfaceState {
 
     // color representation protocol surface state
     NColorManagement::SColorRepresentation colorRepresentation;
+
+    NContentType::eContentType             contentType = NContentType::CONTENT_TYPE_NONE;
 
     // drm syncobj protocol surface state
     CDRMSyncPointState             acquire;

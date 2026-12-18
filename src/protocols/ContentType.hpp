@@ -17,14 +17,13 @@ class CContentTypeManager {
 
 class CContentType {
   public:
-    CContentType(SP<CWpContentTypeV1> resource);
+    CContentType(SP<CWpContentTypeV1> resource, WP<CWLSurfaceResource> surface);
     CContentType(WP<CWLSurfaceResource> surface);
 
-    bool                       good();
-    wl_client*                 client();
-    NContentType::eContentType m_value = NContentType::CONTENT_TYPE_NONE;
+    bool             good();
+    wl_client*       client();
 
-    WP<CContentType>           m_self;
+    WP<CContentType> m_self;
 
   private:
     SP<CWpContentTypeV1> m_resource;

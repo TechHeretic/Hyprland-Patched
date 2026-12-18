@@ -662,6 +662,10 @@ void CWLSurfaceResource::drainSyncFds(WP<SSurfaceState> state, eLockReason reaso
 }
 
 void CWLSurfaceResource::commitState(SSurfaceState& state) {
+    // Compare after queue merging. A previous blocked commit may have changed the effective type.
+    if (state.updated.bits.contentType && state.contentType == m_current.contentType)
+        state.updated.bits.contentType = false;
+
     if (!state.updated.all && m_mapped)
         return;
 
