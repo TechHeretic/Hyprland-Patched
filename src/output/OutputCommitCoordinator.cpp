@@ -65,7 +65,8 @@ std::optional<COutputCommitCoordinator::SStagedRender> COutputCommitCoordinator:
 }
 
 bool COutputCommitCoordinator::canSubmitAsync(const SFrame& frame) const {
-    if (!asyncEnabled() || m_pending)
+    // Direct scanout still relies on synchronous submission for client buffer ownership and completion.
+    if (frame.kind == FRAME_DIRECT_SCANOUT || !asyncEnabled() || m_pending)
         return false;
 
     const auto CAPS = m_monitor->m_output->commitCapabilities();

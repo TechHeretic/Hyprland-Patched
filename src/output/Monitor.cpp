@@ -2113,7 +2113,8 @@ bool CMonitor::attemptDirectScanout() {
         m_drmFormat = previousFormat;
         m_output->state->setFormat(previousFormat);
         m_output->state->setBuffer(previousBuffer);
-        m_output->state->setPresentationMode(previousPresentationMode);
+        if (m_output->state->state().presentationMode != previousPresentationMode)
+            m_output->state->setPresentationMode(previousPresentationMode);
         m_output->state->resetExplicitFences();
     }};
 
@@ -2124,9 +2125,9 @@ bool CMonitor::attemptDirectScanout() {
     }
 
     m_output->state->setBuffer(PBUFFER);
-    LOG(Log::TRACE, "attemptDirectScanout: setting presentation mode");
-    m_output->state->setPresentationMode(m_tearingState.activelyTearing ? Aquamarine::eOutputPresentationMode::AQ_OUTPUT_PRESENTATION_IMMEDIATE :
-                                                                          Aquamarine::eOutputPresentationMode::AQ_OUTPUT_PRESENTATION_VSYNC);
+    const auto presentationMode = m_tearingState.activelyTearing ? Aquamarine::AQ_OUTPUT_PRESENTATION_IMMEDIATE : Aquamarine::AQ_OUTPUT_PRESENTATION_VSYNC;
+    if (m_output->state->state().presentationMode != presentationMode)
+        m_output->state->setPresentationMode(presentationMode);
 
     if (NEEDS_TEST && !m_output->test()) {
         LOG(Log::TRACE, "attemptDirectScanout: failed basic test");

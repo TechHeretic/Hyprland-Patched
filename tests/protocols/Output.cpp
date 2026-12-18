@@ -15,6 +15,7 @@
 #include <event/EventBus.hpp>
 #include <eventLoop/EventLoopManager.hpp>
 #include <output/Monitor.hpp>
+#include <output/OutputCommitCoordinator.hpp>
 #include <render/Renderer.hpp>
 #include <render/pass/SurfacePassElement.hpp>
 
@@ -426,6 +427,32 @@ TEST_F(COutputTest, FullscreenVrrPreservesPendingDisableGeneration) {
 
     Config::monitorRuleMgr()->ensureVRR(m_monitor);
     EXPECT_FALSE(state->state().committed & Aquamarine::COutputState::AQ_OUTPUT_STATE_ADAPTIVE_SYNC);
+}
+
+TEST_F(COutputTest, DirectScanoutStaysSynchronousOnQueueCapableOutput) {
+    class CQueuedOutput : public COutputTestOutput {
+      public:
+        uint32_t commitCapabilities() const override {
+            return AQ_OUTPUT_COMMIT_CAPABILITY_QUEUED;
+        }
+        SCommitSubmission commitAsync(const SCommitOptions&) override {
+            ADD_FAILURE() << "Queued scanout requires separate buffer ownership and completion handling";
+            return {.error = ENOTSUP};
+        }
+        bool commit() override {
+            return true;
+        }
+    };
+
+    auto                                previousPresentation = std::move(PROTO::presentation);
+    const Hyprutils::Utils::CScopeGuard restorePresentation{[&] { PROTO::presentation = std::move(previousPresentation); }};
+    PROTO::presentation                                      = makeUnique<CPresentationProtocol>(&wp_presentation_interface, 2, "wp_presentation");
+    *CConfigValue<Config::BOOL>("render:async_commit").ptr() = true;
+    m_monitor->m_output                                      = makeShared<CQueuedOutput>();
+    using Coordinator                                        = Monitor::COutputCommitCoordinator;
+    ASSERT_TRUE(m_monitor->m_commitCoordinator->asyncEnabled());
+    EXPECT_EQ(m_monitor->m_commitCoordinator->submit({.kind = Coordinator::FRAME_DIRECT_SCANOUT}), Coordinator::SUBMIT_SYNCHRONOUS);
+    EXPECT_FALSE(m_monitor->m_commitCoordinator->hasPendingCommit());
 }
 
 TEST_F(COutputTest, HiDpiRoundedSurfaceKeepsCornerBackdropAtFractionalPositions) {
