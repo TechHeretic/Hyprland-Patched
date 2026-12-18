@@ -28,7 +28,8 @@ namespace Config {
     enum eMonitorRuleComparisonResult : uint8_t {
         COMPARISON_FULL_MATCH = 0, // nothing is different
         COMPARISON_SOFT_MISMATCH,  // only minor differences not needing a modeset
-        COMPARISON_NO_MATCH        // needs a modeset
+        COMPARISON_NO_MATCH,       // needs a modeset
+        COMPARISON_VRR_ONLY
     };
 
     class CMonitorRule {

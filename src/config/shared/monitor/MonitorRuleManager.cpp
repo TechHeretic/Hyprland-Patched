@@ -158,12 +158,22 @@ void CMonitorRuleManager::ensureMonitorStatus() {
         if (!mustApplySoft && cmp == COMPARISON_FULL_MATCH)
             continue;
 
-        m->m_splash = nullptr;
+        if (!mustApplySoft && cmp == COMPARISON_VRR_ONLY) {
+            m->m_activeMonitorRule.m_vrr = rule.m_vrr;
+            if (m->m_enabled)
+                ensureVRR(m);
+            continue;
+        }
+
+        const bool vrrChanged = rule.m_vrr != m->m_activeMonitorRule.m_vrr;
+        m->m_splash           = nullptr;
 
         monsForRefresh.emplace_back(m);
 
         if (cmp != COMPARISON_NO_MATCH) {
             m->applyMonitorRuleSoft(Config::CMonitorRule{rule});
+            if (vrrChanged && m->m_enabled)
+                ensureVRR(m);
             continue;
         }
 
@@ -171,6 +181,9 @@ void CMonitorRuleManager::ensureMonitorStatus() {
             LOG(Log::ERR, "[MonitorRuleManager] failed to apply rule to {}!", m->m_name);
             continue;
         }
+
+        if (vrrChanged && m->m_enabled && !rule.m_disabled)
+            ensureVRR(m);
     }
 
     m_reloadScheduled = false;
