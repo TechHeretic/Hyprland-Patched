@@ -2865,7 +2865,7 @@ void IHyprRenderer::renderWorkspace(CRenderContext& ctx, PHLWORKSPACE workspace,
 }
 
 void IHyprRenderer::sendFrameEventsToWorkspace(PHLMONITOR pMonitor, PHLWORKSPACE pWorkspace, const Time::steady_tp& now) {
-    for (const auto& view : Desktop::View::getViewsForWorkspace(pWorkspace)) {
+    for (const auto& view : Desktop::View::getViewsWithFrameCallbacks(pWorkspace)) {
         if (!view->mapped() || !view->acceptsInput() || !view->resource())
             continue;
 
