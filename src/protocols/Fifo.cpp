@@ -240,7 +240,8 @@ void CFifoProtocol::onMonitorPresent(PHLMONITOR m) {
         return; // fifo isnt locked on tearing.
 
     for (const auto& fifo : m_fifos) {
-        if (!fifo->m_surface)
+        // A previous presentation can clear the flag while another FIFO lock remains queued.
+        if (!fifo->m_surface || (!fifo->m_surface->m_current.waitingOnPresentation && fifo->m_surface->m_stateQueue.empty()))
             continue;
 
         if (!fifo->m_surface->m_mapped) {

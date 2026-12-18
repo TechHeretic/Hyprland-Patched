@@ -152,7 +152,7 @@ void CCommitTimingProtocol::onMonitorPresent(PHLMONITOR m, const Time::steady_tp
 
     const auto UPCOMING_FLIP = presentTime + std::chrono::nanoseconds(static_cast<int64_t>(1'000'000'000.0 / m->m_refreshRate));
     for (const auto& timer : m_timers) {
-        if (!timer->m_surface)
+        if (timer->m_pendingTimedStates.empty() || !timer->m_surface)
             continue;
 
         const auto& OUTPUTS = timer->m_surface->m_enteredOutputs;

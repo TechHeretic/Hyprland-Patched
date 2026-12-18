@@ -11,6 +11,7 @@ class CSurfaceStateQueue {
     CSurfaceStateQueue() = default;
     explicit CSurfaceStateQueue(WP<CWLSurfaceResource> surf);
 
+    bool              empty() const;
     void              clear();
     WP<SSurfaceState> enqueue(UP<SSurfaceState>&& state);
     void              dropState(const WP<SSurfaceState>& state);
