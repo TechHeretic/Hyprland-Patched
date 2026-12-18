@@ -2218,37 +2218,34 @@ bool CMonitor::isMultiGPU() {
     if (!m_output || !Core::compositor())
         return false;
 
-    const auto PREFERREDALLOCATOR = m_output->getBackend()->preferredAllocator();
-    const int  allocatorFD        = PREFERREDALLOCATOR ? PREFERREDALLOCATOR->drmFD() : -1;
-    const int  compositorFD       = Core::compositor()->m_drm.fd;
+    const auto backend      = m_output->getBackend();
+    const auto allocator    = backend->preferredAllocator();
+    const int  allocatorFD  = allocator ? allocator->drmFD() : -1;
+    const int  compositorFD = Core::compositor()->m_drm.fd;
 
     if (allocatorFD < 0 || compositorFD < 0) {
-        m_cachedAllocatorDRMDev.reset();
-        m_cachedCompositorDRMDev.reset();
-        m_cachedAllocatorDRMFD  = allocatorFD;
-        m_cachedCompositorDRMFD = compositorFD;
-        m_cachedSameGPU         = true;
+        m_cachedSameGPU.reset();
         return false;
     }
 
-    const auto allocatorDev  = DRM::devIDFromFD(allocatorFD);
-    const auto compositorDev = DRM::devIDFromFD(compositorFD);
+    // Only the owning DRM backend and GBM allocator keep both nodes open for their lifetimes.
+    // The descriptor checks detect replacement. Device equality still comes from libdrm.
+    if (m_cachedSameGPU && m_cachedDRMBackend == backend && m_cachedAllocator == allocator && m_cachedAllocatorDRMFD == allocatorFD && m_cachedCompositorDRMFD == compositorFD &&
+        backend->drmFD() == compositorFD)
+        return !*m_cachedSameGPU;
 
-    // AQ can reopen DRM nodes for refcounting, so raw fd numbers are not a stable cache key.
-    const bool useDeviceIDCache = allocatorDev.has_value() && compositorDev.has_value();
-    const bool cacheStale       = !m_cachedSameGPU ||
-        (useDeviceIDCache ? m_cachedAllocatorDRMDev != allocatorDev || m_cachedCompositorDRMDev != compositorDev :
-                            m_cachedAllocatorDRMFD != allocatorFD || m_cachedCompositorDRMFD != compositorFD);
-
-    if (cacheStale) {
-        m_cachedAllocatorDRMDev  = allocatorDev;
-        m_cachedCompositorDRMDev = compositorDev;
-        m_cachedAllocatorDRMFD   = allocatorFD;
-        m_cachedCompositorDRMFD  = compositorFD;
-        m_cachedSameGPU          = DRM::sameGpu(allocatorFD, compositorFD);
+    m_cachedSameGPU.reset();
+    const bool sameGPU = DRM::sameGpu(allocatorFD, compositorFD);
+    if (backend->type() == Aquamarine::AQ_BACKEND_DRM && backend->drmFD() == compositorFD && allocator->type() == Aquamarine::AQ_ALLOCATOR_TYPE_GBM &&
+        DRM::devIDFromFD(allocatorFD) && DRM::devIDFromFD(compositorFD)) {
+        m_cachedDRMBackend      = backend;
+        m_cachedAllocator       = allocator;
+        m_cachedAllocatorDRMFD  = allocatorFD;
+        m_cachedCompositorDRMFD = compositorFD;
+        m_cachedSameGPU         = sameGPU;
     }
 
-    return !*m_cachedSameGPU;
+    return !sameGPU;
 }
 
 bool CMonitor::shouldUseSoftwareCursors() {
