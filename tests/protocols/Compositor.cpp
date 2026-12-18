@@ -7,6 +7,7 @@
 #include <seat/SeatManager.hpp>
 #include <eventLoop/EventLoopManager.hpp>
 #include <pointer/PointerManager.hpp>
+#include <protocols/CommitTiming.hpp>
 #include <protocols/InputMethodV2.hpp>
 #include <protocols/PresentationTime.hpp>
 #include <protocols/core/Compositor.hpp>
@@ -190,6 +191,24 @@ class CSurfaceCommitTest : public ::testing::Test {
     UP<CWLCompositorProtocol>                                  m_previousCoreCompositor;
     UP<CWLSubcompositorProtocol>                               m_previousSubcompositor;
 };
+
+TEST_F(CSurfaceCommitTest, CommitTimingExpiredBeforeCommitDoesNotLock) {
+    auto                 surf = surface();
+    CCommitTimerResource timer{makeUnique<CWpCommitTimerV1>(m_client, 1, m_nextID++), surf};
+    ASSERT_TRUE(timer.good());
+
+    surf->m_pending.commitTimingTarget = Time::steadyNow() - std::chrono::seconds(1);
+    auto buf                           = buffer();
+    attach(surf, buf);
+    EXPECT_EQ(surf->m_current.texture, buf->m_texture);
+    EXPECT_TRUE(surf->m_stateQueue.empty());
+
+    surf->m_pending.commitTimingTarget = Time::steadyNow() + std::chrono::seconds(30);
+    auto next                          = buffer();
+    attach(surf, next);
+    EXPECT_EQ(surf->m_current.texture, buf->m_texture);
+    EXPECT_FALSE(surf->m_stateQueue.empty());
+}
 
 TEST_F(CSurfaceCommitTest, NullBufferAfterRoleRemovalAllowsEmptyInitialCommit) {
     auto surf = surface();

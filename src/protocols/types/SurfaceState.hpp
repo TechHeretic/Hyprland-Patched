@@ -126,9 +126,8 @@ struct SSurfaceState {
     bool waitingOnPresentation = false;
 
     // commit timing
-    std::optional<Time::steady_dur> pendingTimeout;
-    std::optional<Time::steady_tp>  commitTimingTarget;
-    SP<EventLoop::CEventLoopTimer>  timer;
+    std::optional<Time::steady_tp> commitTimingTarget;
+    SP<EventLoop::CEventLoopTimer> timer;
 
     // helpers
     CRegion accumulateBufferDamage();       // transforms state.damage and merges it into state.bufferDamage
