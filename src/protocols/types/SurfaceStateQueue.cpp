@@ -5,6 +5,10 @@
 
 CSurfaceStateQueue::CSurfaceStateQueue(WP<CWLSurfaceResource> surf) : m_surface(std::move(surf)) {}
 
+bool CSurfaceStateQueue::empty() const {
+    return m_queue.empty();
+}
+
 void CSurfaceStateQueue::clear() {
     for (const auto& state : m_queue) {
         state->cancelFenceWaiter();

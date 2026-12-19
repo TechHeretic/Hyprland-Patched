@@ -36,6 +36,7 @@
 #include "../../../Compositor.hpp"
 #include "../../../render/decorations/CHyprGroupBarDecoration.hpp"
 #include "../../../config/ConfigValue.hpp"
+#include "../../../config/shared/monitor/MonitorRuleManager.hpp"
 #include "../../../config/shared/actions/ConfigActions.hpp"
 #include "../../../config/ConfigManager.hpp"
 #include "../../../config/shared/animation/AnimationTree.hpp"
@@ -1055,10 +1056,10 @@ void CWindow::sendWindowSize(bool force) {
 }
 
 NContentType::eContentType CWindow::getContentType() {
-    if (!m_wlSurface || !m_wlSurface->resource() || !m_wlSurface->resource()->m_contentType.valid())
+    if (!m_wlSurface || !m_wlSurface->resource())
         return CONTENT_TYPE_NONE;
 
-    return m_wlSurface->resource()->m_contentType->m_value;
+    return m_wlSurface->resource()->m_current.contentType;
 }
 
 void CWindow::setContentType(NContentType::eContentType contentType) {
@@ -1067,7 +1068,7 @@ void CWindow::setContentType(NContentType::eContentType contentType) {
     // else disallow content type change if proto is used?
 
     LOG(Log::INFO, "ContentType for window {}", sc<int>(contentType));
-    m_wlSurface->resource()->m_contentType->m_value = contentType;
+    m_wlSurface->resource()->m_current.contentType = contentType;
 }
 
 void CWindow::deactivateGroupMembers() {
@@ -1826,11 +1827,20 @@ void CWindow::commitWindow(bool initialCommit) {
     if (!m_workspace->visible())
         return;
 
+    // Only applied commits can change the fullscreen content policy, including a queued reset on destroy.
+    const auto surface = wlSurface()->resource();
+    if (surface->m_current.updated.bits.contentType) {
+        static auto PVRR    = CConfigValue<Config::INTEGER>("misc:vrr");
+        const auto  monitor = m_monitor.lock();
+        if (monitor && monitor->m_activeMonitorRule.m_vrr.value_or(*PVRR) == 3 && Fullscreen::controller()->getFullscreenWindow(monitor->m_activeWorkspace) == m_self)
+            Config::monitorRuleMgr()->ensureVRR(monitor);
+    }
+
     // damageSurface consumes damage, so snapshot it for the tearing check below
-    const bool HADDAMAGE = !wlSurface()->resource()->m_current.damage.empty() || !wlSurface()->resource()->m_current.bufferDamage.empty();
+    const bool HADDAMAGE = !surface->m_current.damage.empty() || !surface->m_current.bufferDamage.empty();
 
     const auto POSITION = position(GEOMETRIC_CURRENT);
-    Render::renderer()->damageSurface(wlSurface()->resource(), POSITION.x, POSITION.y, 1.0 / m_backend->surfaceScale());
+    Render::renderer()->damageSurface(surface, POSITION.x, POSITION.y, 1.0 / m_backend->surfaceScale());
 
     if (!m_backend->isX11()) {
         subsurfaceHead()->recheckDamageForSubsurfaces();

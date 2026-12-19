@@ -14,89 +14,96 @@
 using namespace Desktop;
 using namespace Desktop::View;
 
-std::vector<SP<IView>> View::getViewsForWorkspace(PHLWORKSPACE ws) {
+static std::vector<SP<IView>> collectWorkspaceViews(PHLWORKSPACE ws, bool callbacksOnly) {
     std::vector<SP<IView>> views;
 
     if (!ws)
         return views;
 
+    const auto include = [callbacksOnly](const SP<CWLSurfaceResource>& surface) { return !callbacksOnly || (surface && !surface->m_current.callbacks.empty()); };
+
+    const auto addPopup = [&](SP<CPopup> popup, void*) {
+        const auto surface  = popup->wlSurface();
+        const auto resource = surface ? surface->resource() : nullptr;
+        if (resource && include(resource) && popup->mapped() && popup->acceptsInput() && popup->alphaNonZero())
+            views.emplace_back(surface->view());
+    };
+
     for (const auto& w : Desktop::windowState()->windows()) {
-        if (!w->mapped() || !w->acceptsInput() || !w->alphaNonZero() || !w->resource() || w->m_workspace != ws)
+        if (w->m_workspace != ws || !w->mapped() || !w->acceptsInput() || !w->alphaNonZero())
             continue;
 
-        views.emplace_back(w);
+        const auto root = w->resource();
+        if (!root)
+            continue;
 
-        w->wlSurface()->resource()->breadthfirst(
-            [&views](SP<CWLSurfaceResource> s, const Vector2D& pos, void* data) {
-                auto surf = CWLSurface::fromResource(s);
-                if (!surf || !s->m_mapped)
-                    return;
+        if (include(root))
+            views.emplace_back(w);
 
-                const auto view = surf->view();
-                if (!view || !view->mapped() || !view->acceptsInput())
-                    return;
-
-                const auto alphaModifier = dynamicPointerCast<IAlphaModifiable>(view);
-                if (alphaModifier && !alphaModifier->alphaNonZero())
-                    return;
-
-                views.emplace_back(view);
-            },
-            nullptr);
-
-        // xwl windows dont have this
-        if (w->popupHead()) {
-            w->popupHead()->breadthfirst(
-                [&views](SP<CPopup> s, void* data) {
-                    auto surf = s->wlSurface();
-                    if (!surf || !surf->resource() || !s->mapped() || !s->acceptsInput() || !s->alphaNonZero())
+        // The root was handled above. Children can need progress even when their parent has no callbacks.
+        if (!root->m_subsurfaces.empty())
+            root->breadthfirst(
+                [&](SP<CWLSurfaceResource> s, const Vector2D& pos, void* data) {
+                    if (s == root || !include(s))
                         return;
 
-                    views.emplace_back(surf->view());
+                    auto surf = CWLSurface::fromResource(s);
+                    if (!surf || !s->m_mapped)
+                        return;
+
+                    const auto view = surf->view();
+                    if (!view || !view->mapped() || !view->acceptsInput())
+                        return;
+
+                    const auto alphaModifier = dynamicPointerCast<IAlphaModifiable>(view);
+                    if (alphaModifier && !alphaModifier->alphaNonZero())
+                        return;
+
+                    views.emplace_back(view);
                 },
                 nullptr);
-        }
+
+        // xwl windows dont have this
+        if (w->popupHead())
+            w->popupHead()->breadthfirst(addPopup, nullptr);
     }
 
     for (const auto& l : Desktop::layerState()->layers()) {
-        if (!l->mapped() || !l->acceptsInput() || !l->alphaNonZero() || l->m_monitor != ws->m_monitor)
+        if (l->m_monitor != ws->m_monitor || !l->mapped() || !l->acceptsInput() || !l->alphaNonZero())
             continue;
 
-        views.emplace_back(l);
+        if (include(l->resource()))
+            views.emplace_back(l);
 
-        l->popupHead()->breadthfirst(
-            [&views](SP<CPopup> p, void* data) {
-                auto surf = p->wlSurface();
-                if (!surf || !surf->resource() || !p->mapped() || !p->acceptsInput() || !p->alphaNonZero())
-                    return;
-
-                views.emplace_back(surf->view());
-            },
-            nullptr);
+        l->popupHead()->breadthfirst(addPopup, nullptr);
     }
 
     for (const auto& vr : Desktop::otherViewState()->views()) {
         const auto v = vr.lock();
 
-        if (!v)
+        if (!v || v->type() != VIEW_TYPE_LOCK_SCREEN)
             continue;
 
-        if (!v->mapped() || !v->acceptsInput() || !v->resource() || !v->desktopComponent())
+        const auto surface = v->resource();
+        if (!surface || !include(surface) || !v->mapped() || !v->acceptsInput() || !v->desktopComponent())
             continue;
 
         const auto alphaModifier = dynamicPointerCast<IAlphaModifiable>(v);
         if (alphaModifier && !alphaModifier->alphaNonZero())
             continue;
 
-        if (v->type() == VIEW_TYPE_LOCK_SCREEN) {
-            const auto LOCK = Desktop::View::CSessionLock::fromView(v);
-            if (LOCK->monitor() != ws->m_monitor)
-                continue;
-
+        const auto LOCK = Desktop::View::CSessionLock::fromView(v);
+        if (LOCK->monitor() == ws->m_monitor)
             views.emplace_back(LOCK);
-            continue;
-        }
     }
 
     return views;
+}
+
+std::vector<SP<IView>> View::getViewsForWorkspace(PHLWORKSPACE ws) {
+    return collectWorkspaceViews(ws, false);
+}
+
+std::vector<SP<IView>> View::getViewsWithFrameCallbacks(PHLWORKSPACE ws) {
+    return collectWorkspaceViews(ws, true);
 }

@@ -90,7 +90,6 @@ void SSurfaceState::reset() {
     barrierWait           = false;
     waitingOnPresentation = false;
 
-    pendingTimeout.reset();
     commitTimingTarget.reset();
     timer.reset(); // CEventLoopManager::nudgeTimers should handle it eventually
 }
@@ -121,6 +120,9 @@ void SSurfaceState::cancelFenceWaiter() {
 
 void SSurfaceState::mergeFrom(SSurfaceState& ref) {
     updated.all |= ref.updated.all;
+
+    if (ref.updated.bits.contentType)
+        contentType = ref.contentType;
 
     if (ref.updated.bits.buffer) {
         if (!presentationFeedbacks.empty())
@@ -160,6 +162,9 @@ void SSurfaceState::mergeFrom(SSurfaceState& ref) {
     if (ref.updated.bits.colorRepresentation)
         colorRepresentation = ref.colorRepresentation;
 
+    if (ref.updated.bits.colorManagement)
+        imageDescriptionId = ref.imageDescriptionId;
+
     if (ref.updated.bits.acquire)
         acquire = ref.acquire;
 
@@ -180,6 +185,9 @@ void SSurfaceState::mergeFrom(SSurfaceState& ref) {
 
 void SSurfaceState::updateFrom(SSurfaceState& ref) {
     updated = ref.updated;
+
+    if (ref.updated.bits.contentType)
+        contentType = ref.contentType;
 
     if (ref.updated.bits.buffer) {
         if (!presentationFeedbacks.empty())
@@ -231,6 +239,9 @@ void SSurfaceState::updateFrom(SSurfaceState& ref) {
 
     if (ref.updated.bits.colorRepresentation)
         colorRepresentation = ref.colorRepresentation;
+
+    if (ref.updated.bits.colorManagement)
+        imageDescriptionId = ref.imageDescriptionId;
 
     if (ref.updated.bits.acquire)
         acquire = ref.acquire;

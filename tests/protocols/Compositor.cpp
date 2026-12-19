@@ -7,6 +7,9 @@
 #include <seat/SeatManager.hpp>
 #include <eventLoop/EventLoopManager.hpp>
 #include <pointer/PointerManager.hpp>
+#include <protocols/CommitTiming.hpp>
+#include <protocols/ContentType.hpp>
+#include <hyprutils/utils/ScopeGuard.hpp>
 #include <protocols/InputMethodV2.hpp>
 #include <protocols/PresentationTime.hpp>
 #include <protocols/core/Compositor.hpp>
@@ -191,6 +194,24 @@ class CSurfaceCommitTest : public ::testing::Test {
     UP<CWLSubcompositorProtocol>                               m_previousSubcompositor;
 };
 
+TEST_F(CSurfaceCommitTest, CommitTimingExpiredBeforeCommitDoesNotLock) {
+    auto                 surf = surface();
+    CCommitTimerResource timer{makeUnique<CWpCommitTimerV1>(m_client, 1, m_nextID++), surf};
+    ASSERT_TRUE(timer.good());
+
+    surf->m_pending.commitTimingTarget = Time::steadyNow() - std::chrono::seconds(1);
+    auto buf                           = buffer();
+    attach(surf, buf);
+    EXPECT_EQ(surf->m_current.texture, buf->m_texture);
+    EXPECT_TRUE(surf->m_stateQueue.empty());
+
+    surf->m_pending.commitTimingTarget = Time::steadyNow() + std::chrono::seconds(30);
+    auto next                          = buffer();
+    attach(surf, next);
+    EXPECT_EQ(surf->m_current.texture, buf->m_texture);
+    EXPECT_FALSE(surf->m_stateQueue.empty());
+}
+
 TEST_F(CSurfaceCommitTest, NullBufferAfterRoleRemovalAllowsEmptyInitialCommit) {
     auto surf = surface();
     attach(surf, buffer());
@@ -204,6 +225,42 @@ TEST_F(CSurfaceCommitTest, NullBufferAfterRoleRemovalAllowsEmptyInitialCommit) {
 
     // A recreated role must receive its initial commit even with no new surface state.
     commit(surf);
+    EXPECT_EQ(commits, 2);
+}
+
+TEST_F(CSurfaceCommitTest, ContentTypeAppliesWhenQueuedStateBecomesCurrent) {
+    auto                                previous = std::move(PROTO::contentType);
+    const Hyprutils::Utils::CScopeGuard restore{[&] { PROTO::contentType = std::move(previous); }};
+    PROTO::contentType = makeUnique<CContentTypeProtocol>(&wp_content_type_manager_v1_interface, 1, "wp_content_type_manager_v1");
+
+    auto surf = surface();
+    attach(surf, buffer());
+    surf->map();
+    int        commits  = 0;
+    auto       listener = surf->m_events.commit.listen([&] { ++commits; });
+    const auto manager  = m_nextID++;
+    const auto type     = m_nextID++;
+    PROTO::contentType->bindManager(m_client, nullptr, 1, manager);
+    request(manager, 1, {type, surf->id()}); // get_surface_content_type
+
+    auto blocked = surf->m_stateQueue.enqueue(makeUnique<SSurfaceState>());
+    surf->m_stateQueue.lock(blocked, LOCK_REASON_FIFO);
+    request(type, 1, {WP_CONTENT_TYPE_V1_TYPE_GAME});
+    commit(surf);
+    EXPECT_EQ(surf->m_current.contentType, NContentType::CONTENT_TYPE_NONE);
+
+    surf->m_stateQueue.unlockFirst(LOCK_REASON_FIFO);
+    EXPECT_EQ(surf->m_current.contentType, NContentType::CONTENT_TYPE_GAME);
+    EXPECT_EQ(commits, 1);
+
+    request(type, 1, {WP_CONTENT_TYPE_V1_TYPE_GAME});
+    commit(surf);
+    EXPECT_EQ(commits, 1);
+
+    request(type, 0); // destroy is a double-buffered reset
+    EXPECT_EQ(surf->m_current.contentType, NContentType::CONTENT_TYPE_GAME);
+    commit(surf);
+    EXPECT_EQ(surf->m_current.contentType, NContentType::CONTENT_TYPE_NONE);
     EXPECT_EQ(commits, 2);
 }
 

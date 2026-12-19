@@ -30,5 +30,5 @@ eMonitorRuleComparisonResult CMonitorRule::compare(const CMonitorRule& other) co
     if (!SAME_CM || !SAME_POS || !SAME_TRANSFORM || !SAME_AUTO_DIR || !SAME_RESERVED || !SAME_MIRROR)
         return COMPARISON_SOFT_MISMATCH;
 
-    return COMPARISON_FULL_MATCH;
+    return m_vrr == other.m_vrr ? COMPARISON_FULL_MATCH : COMPARISON_VRR_ONLY;
 }

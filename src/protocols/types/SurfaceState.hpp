@@ -6,6 +6,7 @@
 #include "../WaylandProtocol.hpp"
 #include "../../helpers/cm/ColorRepresentation.hpp"
 #include "./Buffer.hpp"
+#include "ContentType.hpp"
 
 namespace Render {
     class ITexture;
@@ -72,6 +73,8 @@ struct SSurfaceState {
             bool xwayland : 1;
             bool xdgPopup : 1;
             bool colorRepresentation : 1;
+            bool contentType : 1;
+            bool colorManagement : 1;
         } bits;
     } updated;
 
@@ -111,6 +114,9 @@ struct SSurfaceState {
     // color representation protocol surface state
     NColorManagement::SColorRepresentation colorRepresentation;
 
+    NContentType::eContentType             contentType        = NContentType::CONTENT_TYPE_NONE;
+    uint64_t                               imageDescriptionId = 0;
+
     // drm syncobj protocol surface state
     CDRMSyncPointState             acquire;
     WP<EventLoop::SReadableWaiter> acquireWaiter;
@@ -126,9 +132,8 @@ struct SSurfaceState {
     bool waitingOnPresentation = false;
 
     // commit timing
-    std::optional<Time::steady_dur> pendingTimeout;
-    std::optional<Time::steady_tp>  commitTimingTarget;
-    SP<EventLoop::CEventLoopTimer>  timer;
+    std::optional<Time::steady_tp> commitTimingTarget;
+    SP<EventLoop::CEventLoopTimer> timer;
 
     // helpers
     CRegion accumulateBufferDamage();       // transforms state.damage and merges it into state.bufferDamage

@@ -80,16 +80,6 @@ using namespace Desktop::View;
 using namespace Render::GL;
 using namespace Monitor;
 
-constexpr const char* drmFormatToString(uint32_t drmFormat) {
-    switch (drmFormat) {
-        case DRM_FORMAT_XRGB2101010: return "DRM_FORMAT_XRGB2101010";
-        case DRM_FORMAT_XBGR2101010: return "DRM_FORMAT_XBGR2101010";
-        case DRM_FORMAT_XRGB8888: return "DRM_FORMAT_XRGB8888";
-        case DRM_FORMAT_XBGR8888: return "DRM_FORMAT_XBGR8888";
-        default: return "Invalid";
-    }
-}
-
 CMonitor::CMonitor(SP<Aquamarine::IOutput> output_) : m_name(output_->name), m_state(this), m_output(output_), m_imageDescription(getDefaultImageDescription()) {
     Animation::mgr()->createAnimation(0.f, m_specialFade, Config::animationTree()->getAnimationPropertyConfig("specialWorkspaceIn"), AVARDAMAGE_NONE);
     m_specialFade->setUpdateCallback([this](auto) { Render::renderer()->damageMonitor(m_self.lock()); });
@@ -164,6 +154,8 @@ void CMonitor::onConnect(bool noRule) {
             m_damage.damageEntire();
             return;
         }
+
+        m_lastPresentationTimer.reset();
 
         if (m_pendingDpmsAnimation) {
             m_pendingDpmsAnimationCounter++;
@@ -1115,16 +1107,20 @@ bool CMonitor::shouldSkipScheduleFrameOnMouseEvent() {
     static auto PNOBREAK = CConfigValue<Config::INTEGER>("cursor:no_break_fs_vrr");
     static auto PMINRR   = CConfigValue<Config::INTEGER>("cursor:min_refresh_rate");
 
-    // skip scheduling extra frames for fullsreen apps with vrr
-    const auto FULLSCREEN_WINDOW  = Fullscreen::controller()->getFullscreenWindow(m_self.lock());
+    if (!m_output->state->state().adaptiveSync)
+        return false;
+
+    // Skip scheduling extra frames for fullscreen apps with VRR.
     const bool shouldRenderCursor = Render::renderer()->shouldRenderCursor();
+    const auto FULLSCREEN_WINDOW  = shouldRenderCursor && *PNOBREAK ? Fullscreen::controller()->getFullscreenWindow(m_self.lock()) : nullptr;
     const bool noBreak            = FULLSCREEN_WINDOW && (*PNOBREAK == 1 || (*PNOBREAK == 2 && FULLSCREEN_WINDOW->getContentType() == CONTENT_TYPE_GAME));
-    const bool shouldSkip         = (!shouldRenderCursor || noBreak) && m_output->state->state().adaptiveSync;
+    const bool shouldSkip         = !shouldRenderCursor || noBreak;
 
     // keep requested minimum refresh rate
     if (shouldSkip && *PMINRR && m_lastPresentationTimer.getMillis() > 1000.0f / *PMINRR) {
-        // damage whole screen because some previous cursor box damages were skipped
-        m_damage.damageEntire();
+        // Visible movement may have skipped previous cursor boxes. Hides damage the last drawn box directly.
+        if (shouldRenderCursor)
+            m_damage.damageEntire();
         return false;
     }
 
@@ -2060,6 +2056,7 @@ bool CMonitor::attemptDirectScanout() {
         PSURFACE->presentFeedback(Time::steadyNow(), m_self.lock());
         PROTO::presentation->tagQueued(m_self.lock(), 0, m_tearingState.activelyTearing, m_vrrActive);
 
+        const bool CURSORUPDATED = m_scanoutNeedsCursorUpdate;
         if (m_scanoutNeedsCursorUpdate) {
             if (!m_output->test()) {
                 LOG(Log::TRACE, "attemptDirectScanout: failed basic test on cursor update");
@@ -2079,15 +2076,16 @@ bool CMonitor::attemptDirectScanout() {
         if (PSURFACE->m_fifo && !m_tearingState.activelyTearing && *PSAMEFIFO)
             PSURFACE->m_stateQueue.unlockFirst(LOCK_REASON_FIFO);
 
-        // nothing gets committed here, so pending captures would otherwise wait for the next client buffer
+        // unchanged buffer, only serve captures if the cursor moved or it's their first frame
         if (Screenshare::mgr())
-            Screenshare::mgr()->onOutputCommit(m_self.lock(), false);
+            Screenshare::mgr()->onOutputCommit(m_self.lock(), false, CURSORUPDATED);
 
         return true;
     }
 
     LOG(Log::TRACE, "attemptDirectScanout: surface {:x} passed, will attempt, buffer {} fmt: {} -> {} (mod {})", rc<uintptr_t>(PSURFACE.get()),
-        rc<uintptr_t>(PSURFACE->m_current.buffer.m_buffer.get()), m_drmFormat, params.format, params.modifier);
+        rc<uintptr_t>(PSURFACE->m_current.buffer.m_buffer.get()), NFormatUtils::drmFormatToString(m_drmFormat), NFormatUtils::drmFormatToString(params.format),
+        NFormatUtils::drmModifierName(params.modifier));
 
     // FIXME: make sure the buffer actually follows the available scanout dmabuf formats
     // and comes from the appropriate device. This may implode on multi-gpu!!
@@ -2105,9 +2103,12 @@ bool CMonitor::attemptDirectScanout() {
             return;
 
         m_drmFormat = previousFormat;
-        m_output->state->setFormat(previousFormat);
+        // A failed submission may already have restored this format in the coordinator.
+        if (m_output->state->state().drmFormat != previousFormat)
+            m_output->state->setFormat(previousFormat);
         m_output->state->setBuffer(previousBuffer);
-        m_output->state->setPresentationMode(previousPresentationMode);
+        if (m_output->state->state().presentationMode != previousPresentationMode)
+            m_output->state->setPresentationMode(previousPresentationMode);
         m_output->state->resetExplicitFences();
     }};
 
@@ -2118,9 +2119,9 @@ bool CMonitor::attemptDirectScanout() {
     }
 
     m_output->state->setBuffer(PBUFFER);
-    LOG(Log::TRACE, "attemptDirectScanout: setting presentation mode");
-    m_output->state->setPresentationMode(m_tearingState.activelyTearing ? Aquamarine::eOutputPresentationMode::AQ_OUTPUT_PRESENTATION_IMMEDIATE :
-                                                                          Aquamarine::eOutputPresentationMode::AQ_OUTPUT_PRESENTATION_VSYNC);
+    const auto presentationMode = m_tearingState.activelyTearing ? Aquamarine::AQ_OUTPUT_PRESENTATION_IMMEDIATE : Aquamarine::AQ_OUTPUT_PRESENTATION_VSYNC;
+    if (m_output->state->state().presentationMode != presentationMode)
+        m_output->state->setPresentationMode(presentationMode);
 
     if (NEEDS_TEST && !m_output->test()) {
         LOG(Log::TRACE, "attemptDirectScanout: failed basic test");
@@ -2218,37 +2219,34 @@ bool CMonitor::isMultiGPU() {
     if (!m_output || !Core::compositor())
         return false;
 
-    const auto PREFERREDALLOCATOR = m_output->getBackend()->preferredAllocator();
-    const int  allocatorFD        = PREFERREDALLOCATOR ? PREFERREDALLOCATOR->drmFD() : -1;
-    const int  compositorFD       = Core::compositor()->m_drm.fd;
+    const auto backend      = m_output->getBackend();
+    const auto allocator    = backend->preferredAllocator();
+    const int  allocatorFD  = allocator ? allocator->drmFD() : -1;
+    const int  compositorFD = Core::compositor()->m_drm.fd;
 
     if (allocatorFD < 0 || compositorFD < 0) {
-        m_cachedAllocatorDRMDev.reset();
-        m_cachedCompositorDRMDev.reset();
-        m_cachedAllocatorDRMFD  = allocatorFD;
-        m_cachedCompositorDRMFD = compositorFD;
-        m_cachedSameGPU         = true;
+        m_cachedSameGPU.reset();
         return false;
     }
 
-    const auto allocatorDev  = DRM::devIDFromFD(allocatorFD);
-    const auto compositorDev = DRM::devIDFromFD(compositorFD);
+    // Only the owning DRM backend and GBM allocator keep both nodes open for their lifetimes.
+    // The descriptor checks detect replacement. Device equality still comes from libdrm.
+    if (m_cachedSameGPU && m_cachedDRMBackend == backend && m_cachedAllocator == allocator && m_cachedAllocatorDRMFD == allocatorFD && m_cachedCompositorDRMFD == compositorFD &&
+        backend->drmFD() == compositorFD)
+        return !*m_cachedSameGPU;
 
-    // AQ can reopen DRM nodes for refcounting, so raw fd numbers are not a stable cache key.
-    const bool useDeviceIDCache = allocatorDev.has_value() && compositorDev.has_value();
-    const bool cacheStale       = !m_cachedSameGPU ||
-        (useDeviceIDCache ? m_cachedAllocatorDRMDev != allocatorDev || m_cachedCompositorDRMDev != compositorDev :
-                            m_cachedAllocatorDRMFD != allocatorFD || m_cachedCompositorDRMFD != compositorFD);
-
-    if (cacheStale) {
-        m_cachedAllocatorDRMDev  = allocatorDev;
-        m_cachedCompositorDRMDev = compositorDev;
-        m_cachedAllocatorDRMFD   = allocatorFD;
-        m_cachedCompositorDRMFD  = compositorFD;
-        m_cachedSameGPU          = DRM::sameGpu(allocatorFD, compositorFD);
+    m_cachedSameGPU.reset();
+    const bool sameGPU = DRM::sameGpu(allocatorFD, compositorFD);
+    if (backend->type() == Aquamarine::AQ_BACKEND_DRM && backend->drmFD() == compositorFD && allocator->type() == Aquamarine::AQ_ALLOCATOR_TYPE_GBM &&
+        DRM::devIDFromFD(allocatorFD) && DRM::devIDFromFD(compositorFD)) {
+        m_cachedDRMBackend      = backend;
+        m_cachedAllocator       = allocator;
+        m_cachedAllocatorDRMFD  = allocatorFD;
+        m_cachedCompositorDRMFD = compositorFD;
+        m_cachedSameGPU         = sameGPU;
     }
 
-    return !*m_cachedSameGPU;
+    return !sameGPU;
 }
 
 bool CMonitor::shouldUseSoftwareCursors() {
@@ -2424,7 +2422,7 @@ std::optional<NColorManagement::PImageDescription> CMonitor::getFSImageDescripti
         return {};
 
     const auto SURF = ROOT_SURF->findWithCM();
-    return SURF ? NColorManagement::CImageDescription::from(SURF->m_colorManagement->imageDescription()) : getDefaultImageDescription();
+    return SURF ? SURF->m_colorManagement->imageDescriptionPtr() : getDefaultImageDescription();
 }
 
 // the HDR description auto HDR would switch to, offered to the fullscreen surface so it can trigger the switch
@@ -2496,7 +2494,8 @@ NColorManagement::PImageDescription CMonitor::getHDRImageDescription(NCMType::eC
 uint32_t CMonitor::getPreferredReadFormat() {
     static const auto PFORCE8BIT = CConfigValue<Config::BOOL>("misc:screencopy_force_8b");
 
-    auto              monFmt = m_output->state->state().drmFormat;
+    // captures are rendered, not copied from the scanned out client buffer, so read in the monitor's own format
+    auto monFmt = m_directScanoutIsActive && m_prevDrmFormat != DRM_FORMAT_INVALID ? m_prevDrmFormat : m_output->state->state().drmFormat;
 
     if (*PFORCE8BIT)
         if (monFmt == DRM_FORMAT_BGRA1010102 || monFmt == DRM_FORMAT_ARGB2101010 || monFmt == DRM_FORMAT_XRGB2101010 || monFmt == DRM_FORMAT_BGRX1010102 ||
@@ -2544,12 +2543,18 @@ bool CMonitor::canNoShaderCM(bool forDSmode) {
 
     LOG(Log::TRACE, "CM: can no shder compares src={} to output={}", SRC_DESC_VALUE, m_imageDescription->value());
 
+    const auto& DST_VALUE  = DST_DESC->value();
+    const bool  IS_SDR     = SRC_DESC_VALUE.transferFunction == CM_TRANSFER_FUNCTION_SRGB || SRC_DESC_VALUE.transferFunction == CM_TRANSFER_FUNCTION_GAMMA22;
+    const bool  SAME_RANGE = IS_SDR ? luminanceNear(mapBlackAndRefWhite(SRC_DESC_VALUE.getTFMinLuminance(), SRC_DESC_VALUE.getTFMaxLuminance(), SRC_DESC_VALUE.getTFRefLuminance(),
+                                                                        DST_VALUE.getTFMinLuminance(), DST_VALUE.luminances.reference),
+                                                    DST_VALUE.getTFMaxLuminance()) :
+                                      SRC_DESC_VALUE.getTFMinLuminance() == DST_VALUE.getTFMinLuminance() && SRC_DESC_VALUE.getTFMaxLuminance() == DST_VALUE.getTFMaxLuminance();
+
     // only primaries differ
     return (
         isCompatibleTF(SRC_DESC_VALUE.transferFunction, DST_DESC->value().transferFunction) //
         && SRC_DESC_VALUE.transferFunctionPower == DST_DESC->value().transferFunctionPower  //
-        && SRC_DESC_VALUE.getTFMinLuminance() == DST_DESC->value().getTFMinLuminance()      //
-        && SRC_DESC_VALUE.getTFMaxLuminance() == DST_DESC->value().getTFMaxLuminance()      //
+        && SAME_RANGE                                                                       //
         && (!inHDR() || SRC_DESC_VALUE.luminances == DST_DESC->value().luminances)
         // not used by shaders atm
         // && SRC_DESC_VALUE.masteringLuminances == m_imageDescription->value().masteringLuminances && SRC_DESC_VALUE.maxCLL == m_imageDescription->value().maxCLL && SRC_DESC_VALUE.maxFALL == m_imageDescription->value().maxFALL
@@ -2819,7 +2824,7 @@ bool CMonitor::trySetFormat(std::span<const uint32_t> formats) {
         m_prevDrmFormat = m_drmFormat;
         m_drmFormat     = fmt;
 
-        const auto fmtName = drmFormatToString(fmt);
+        const auto fmtName = NFormatUtils::drmFormatToString(fmt);
         if (!m_state.test()) {
             LOG(Log::ERR, "output {} failed basic test on format {}", m_name, fmtName);
         } else {

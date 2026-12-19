@@ -65,7 +65,8 @@ std::optional<COutputCommitCoordinator::SStagedRender> COutputCommitCoordinator:
 }
 
 bool COutputCommitCoordinator::canSubmitAsync(const SFrame& frame) const {
-    if (!asyncEnabled() || m_pending)
+    // Direct scanout still relies on synchronous submission for client buffer ownership and completion.
+    if (frame.kind == FRAME_DIRECT_SCANOUT || !asyncEnabled() || m_pending)
         return false;
 
     const auto CAPS = m_monitor->m_output->commitCapabilities();
@@ -234,7 +235,8 @@ void COutputCommitCoordinator::failed(SFrame&& frame, bool rollbackSwapchain) {
     if (frame.kind == FRAME_DIRECT_SCANOUT) {
         if (frame.previousFormat) {
             m_monitor->m_drmFormat = *frame.previousFormat;
-            m_monitor->m_output->state->setFormat(*frame.previousFormat);
+            if (m_monitor->m_output->state->state().drmFormat != *frame.previousFormat)
+                m_monitor->m_output->state->setFormat(*frame.previousFormat);
         }
         m_monitor->m_output->state->setBuffer(nullptr);
         m_monitor->m_lastScanout.reset();
